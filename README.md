@@ -87,6 +87,10 @@ With Docker or Coolify, use `docker compose up -d`. It pulls the prebuilt multi-
 - Message checks only read the first 8,000 characters and never panic on hostile input. Tests cover zalgo, control characters, huge mention floods and broken URLs.
 - Run `cargo clippy --all-targets -- -D warnings` and `cargo test` before deploying. CI runs both and builds the Docker image. `cargo test live_log_delivery -- --ignored --nocapture` posts one test event to the webhooks configured in `.env`.
 
+## Contributing
+
+The hosted Cryvie bot runs only in KORI Network servers; anyone can self-host their own instance from this code. Pull requests are welcome. Every pull request needs the CI checks and a maintainer's approval before merge. See [CONTRIBUTING.md](CONTRIBUTING.md) and, for security problems, [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
