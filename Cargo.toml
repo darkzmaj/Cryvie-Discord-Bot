@@ -1,0 +1,29 @@
+[package]
+name = "cryvie"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+dotenvy = "0.15"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+serenity = { version = "0.12.5", default-features = false, features = ["builder", "cache", "client", "gateway", "http", "model", "utils", "rustls_backend", "chrono"] }
+tokio = { version = "1", features = ["full"] }
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+percent-encoding = "2"
+
+[profile.release]
+strip = true
+
+# serenity 0.12.5 vendored with the Gaia patch (detached shard messenger for tests, raw Label/FileUpload
+# fields, lint silencing), shared by the whole Girl Power family.
+[patch.crates-io]
+serenity = { path = "vendor/serenity" }

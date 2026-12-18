@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t cryvie-discord-bot:ci .
+      - name: Image starts and fails cleanly without a token
+        run: |
+          out=$(docker run --rm cryvie-discord-bot:ci 2>&1 || true)
+          echo "$out"
+          echo "$out" | grep -q 'DISCORD_TOKEN is required'
+      - name: Image runs as a non-root user
+        run: test "$(docker run --rm --entrypoint id cryvie-discord-bot:ci -u)" != "0"

@@ -1,0 +1,46 @@
+services:
+  cryvie:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cryvie-discord-bot:latest
+    container_name: cryvie-discord-bot
+    restart: unless-stopped
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?Set DISCORD_TOKEN}
+      DATABASE_PATH: /app/data/cryvie.sqlite
+      APPLICATION_ID: ${APPLICATION_ID:-}
+      LOG_GUILD: ${LOG_GUILD:-}
+      LOG_GUILD_CHANNEL: ${LOG_GUILD_CHANNEL:-}
+      LOG_WEBHOOK_URL: ${LOG_WEBHOOK_URL:-}
+      MEMBER_LOG_CHANNEL: ${MEMBER_LOG_CHANNEL:-}
+      MEMBER_LOG_WEBHOOK_URL: ${MEMBER_LOG_WEBHOOK_URL:-}
+    volumes:
+      - cryvie-data:/app/data
+    # No inbound ports: this is an outbound-only Discord gateway connection.
+    # No meaningful process-external healthcheck exists for a gateway-only bot;
+    # `restart: unless-stopped` recovers from crashes via the container exiting.
+    # Security hardening
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 256M
+        reservations:
+          memory: 64M
+
+volumes:
+  cryvie-data:
