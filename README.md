@@ -69,7 +69,7 @@ cp .env.example .env   # set DISCORD_TOKEN
 cargo run --release
 ```
 
-With Docker or Coolify, use `docker compose up -d`. It pulls the prebuilt multi-arch image `ghcr.io/darkzmaj/cryvie-discord-bot`, which is published for every `v*` tag; `docker compose build` builds from source instead. The container runs as a non-root user on a read-only filesystem, with all capabilities dropped, a `pids_limit` and memory limits. The database lives in the `cryvie-data` volume.
+With Docker or Coolify, use `docker compose up -d`. It pulls the prebuilt multi-arch image `ghcr.io/darkzmaj/cryvie-discord-bot`, which is published for every `v*` tag; `docker compose build` builds from source instead. The container runs as a non-root user on a read-only filesystem, with all capabilities dropped, and process and memory limits. The database lives in the `cryvie-data` volume.
 
 | Variable | Purpose |
 | --- | --- |

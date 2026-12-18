@@ -27,7 +27,6 @@ services:
       - /tmp
     security_opt:
       - no-new-privileges:true
-    pids_limit: 256
     cap_drop:
       - ALL
     logging:
@@ -40,6 +39,9 @@ services:
         limits:
           cpus: "1"
           memory: 256M
+          # The process limit lives here, not in `pids_limit`: Coolify sets deploy limits and
+          # Compose rejects two different values for the same limit.
+          pids: 256
         reservations:
           memory: 64M
 
