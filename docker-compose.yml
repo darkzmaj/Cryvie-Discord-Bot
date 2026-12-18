@@ -1,9 +1,10 @@
 services:
   cryvie:
+    # Prebuilt image from GitHub Container Registry; `docker compose build` builds it from source instead.
+    image: ghcr.io/darkzmaj/cryvie-discord-bot:latest
     build:
       context: .
       dockerfile: Dockerfile
-    image: cryvie-discord-bot:latest
     container_name: cryvie-discord-bot
     restart: unless-stopped
     environment:
