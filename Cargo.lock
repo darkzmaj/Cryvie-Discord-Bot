@@ -313,6 +313,7 @@ dependencies = [
  "serenity",
  "tokio",
  "unicode-normalization",
+ "url",
 ]
 
 [[package]]

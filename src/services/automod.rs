@@ -55,7 +55,9 @@ pub fn check_content(config: &GuildConfig, content: &str) -> Option<Violation> {
         }
     }
     if s.links_enabled {
-        if let Some(reason) = filters::link_violation(&filters::link_hosts(&text), &s.link_mode, &config.allow_domains, &config.block_domains) {
+        // Hosts from the unfolded text: folding would turn IDN look-alikes into the domains they imitate.
+        let raw: String = content.chars().take(filters::MAX_SCAN_CHARS).collect::<String>().to_lowercase();
+        if let Some(reason) = filters::link_violation(&filters::link_hosts(&raw), &s.link_mode, &config.allow_domains, &config.block_domains) {
             return violation("Malicious Link", reason);
         }
     }

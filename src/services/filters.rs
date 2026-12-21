@@ -216,7 +216,7 @@ pub fn find_invite(normalized: &str) -> Option<String> {
     INVITE.captures(&compact).map(|c| c[1].to_string())
 }
 
-/// Hosts of every http(s) or `www.` link in normalized text.
+/// Hosts of every http(s) or `www.` link in lowercased text.
 pub fn link_hosts(normalized: &str) -> Vec<String> {
     let mut hosts: Vec<String> = Vec::new();
     for found in URL.find_iter(normalized).take(50) {
@@ -250,20 +250,34 @@ pub fn is_phishing(host: &str) -> bool {
     typosquat || baited
 }
 
-/// Why a link is not allowed, if it is not.
+/// The host a browser opens (IDNA ASCII, percent-decoded, lowercase), or the input when it does not parse.
+fn exact_host(raw: &str) -> String {
+    url::Url::parse(&format!("http://{raw}/")).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| raw.to_string())
+}
+
+/// Why a link is not allowed, if it is not. `hosts` come from [`link_hosts`] on unfolded text: trust
+/// (official and allowed domains) is decided on the exact host, folding only detects look-alikes.
 pub fn link_violation(hosts: &[String], mode: &str, allowed: &[String], blocked: &[String]) -> Option<String> {
-    for host in hosts {
-        if allowed.iter().any(|d| domain_matches(host, d)) {
+    let trusted = |h: &str| OFFICIAL_DOMAINS.iter().any(|d| domain_matches(h, d)) || allowed.iter().any(|d| domain_matches(h, d));
+    for raw in hosts {
+        let exact = exact_host(raw);
+        if allowed.iter().any(|d| domain_matches(&exact, d)) {
             continue;
         }
-        if is_phishing(host) {
-            return Some(format!("Suspected phishing link: {host}"));
+        let folded = normalize(raw);
+        if folded != exact && trusted(&folded) {
+            return Some(format!("Suspected look-alike link: {exact}"));
         }
-        if let Some(domain) = BUILTIN_BLOCKED_DOMAINS.iter().copied().chain(blocked.iter().map(String::as_str)).find(|d| domain_matches(host, d)) {
-            return Some(format!("Blocked domain: {domain}"));
+        for host in [&exact, &folded] {
+            if is_phishing(host) {
+                return Some(format!("Suspected phishing link: {host}"));
+            }
+            if let Some(domain) = BUILTIN_BLOCKED_DOMAINS.iter().copied().chain(blocked.iter().map(String::as_str)).find(|d| domain_matches(host, d)) {
+                return Some(format!("Blocked domain: {domain}"));
+            }
         }
         if mode == "allowlist" {
-            return Some(format!("Link not on the allow list: {host}"));
+            return Some(format!("Link not on the allow list: {exact}"));
         }
     }
     None
@@ -368,6 +382,23 @@ mod tests {
         assert!(link_violation(&host("youtube.com"), "allowlist", &[], &[]).is_some());
         assert_eq!(link_violation(&host("m.youtube.com"), "allowlist", &["youtube.com".into()], &[]), None);
         assert_eq!(link_violation(&host("onlyfans.com"), "blocklist", &["onlyfans.com".into()], &[]), None, "allow list wins");
+    }
+
+    #[test]
+    fn lookalike_hosts_are_never_trusted_as_official_or_allowed() {
+        let check = |text: &str, mode: &str, allowed: &[String]| link_violation(&link_hosts(&text.to_lowercase()), mode, allowed, &[]);
+        let youtube = ["youtube.com".to_string()];
+        for text in ["https://d\u{0456}scord.gift/nitro", "https://disc\u{00F3}rd.com/login", "https://STEAMCOMMUN\u{0456}TY.com"] {
+            assert!(check(text, "blocklist", &[]).is_some_and(|r| r.starts_with("Suspected look-alike link: xn--")), "{text}");
+        }
+        for text in ["https://\u{0443}outube.com/watch", "https://yout\u{00FC}be.com/watch"] {
+            assert!(check(text, "allowlist", &youtube).is_some_and(|r| r.starts_with("Suspected look-alike link: xn--")), "{text}");
+        }
+        assert_eq!(check("https://discord.gift/nitro https://Discord.com/x", "blocklist", &[]), None);
+        assert_eq!(check("https://www.youtube.com/watch", "allowlist", &youtube), None);
+        assert_eq!(check("https://\u{FF44}iscord.com", "allowlist", &[]).as_deref(), Some("Link not on the allow list: discord.com"), "fullwidth is the real host");
+        assert_eq!(check("https://d\u{0456}scord-nitro.ru", "blocklist", &[]).as_deref(), Some("Suspected phishing link: discord-nitro.ru"));
+        assert_eq!(check("https://gr%61bify.link/x https://grabify\u{3002}link/x", "blocklist", &[]).as_deref(), Some("Blocked domain: grabify.link"));
     }
 
     #[test]
