@@ -38,6 +38,8 @@ pub struct CryvieBot {
     pub member_log: Arc<MemberLogService>,
     application_id: Option<String>,
     ready_once: AtomicBool,
+    /// Set when the token belongs to another application: every gateway event is then ignored.
+    disabled: AtomicBool,
 }
 
 impl CryvieBot {
@@ -67,18 +69,25 @@ impl CryvieBot {
             member_log,
             application_id,
             ready_once: AtomicBool::new(false),
+            disabled: AtomicBool::new(false),
         }
+    }
+
+    fn check_application(&self) -> anyhow::Result<()> {
+        let authenticated = self.shared.discord.http.application_id().map(|a| a.to_string());
+        if let (Some(configured), Some(actual)) = (&self.application_id, &authenticated) {
+            if configured != actual {
+                self.disabled.store(true, Ordering::SeqCst);
+                anyhow::bail!("APPLICATION_ID {configured} does not match the token's application {actual}; ignoring all events.");
+            }
+        }
+        Ok(())
     }
 
     async fn on_ready(&self) -> anyhow::Result<()> {
         let discord = &self.shared.discord;
         let guilds = discord.cache.guilds().len();
         let authenticated = discord.http.application_id().map(|a| a.to_string());
-        if let (Some(configured), Some(actual)) = (&self.application_id, &authenticated) {
-            if configured != actual {
-                anyhow::bail!("APPLICATION_ID {configured} does not match the token's application {actual}.");
-            }
-        }
         logger::info("Cryvie started", ctx! {"guilds" => guilds, "userId" => self.shared.bot_id().to_string(), "applicationId" => authenticated});
         let audit = self.audit.clone();
         let member_log = self.member_log.clone();
@@ -139,7 +148,7 @@ pub struct Handler {
 
 impl Handler {
     fn bot(&self) -> Option<Arc<CryvieBot>> {
-        self.bot.get().cloned()
+        self.bot.get().filter(|bot| !bot.disabled.load(Ordering::SeqCst)).cloned()
     }
 }
 
@@ -148,6 +157,10 @@ impl EventHandler for Handler {
     async fn ready(&self, ctx: Context, _ready: Ready) {
         let Some(bot) = self.bot() else { return };
         if bot.ready_once.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Err(error) = bot.check_application() {
+            logger::error("Cryvie startup failed", ctx! {"error" => error.to_string()});
             return;
         }
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
@@ -209,6 +222,21 @@ mod tests {
         let intents = super::intents();
         assert!(intents.message_content() && intents.guild_members() && intents.guild_moderation() && intents.contains(serenity::all::GatewayIntents::GUILD_MESSAGES));
         assert!(!intents.direct_messages() && !intents.guild_presences(), "no unneeded privileged or DM intents");
+    }
+
+    #[tokio::test]
+    async fn a_token_for_another_application_disables_every_handler() {
+        use crate::test_support::Harness;
+        use std::sync::{Arc, OnceLock};
+        let h = Harness::start().await;
+        let member_log = Arc::new(crate::services::member_log_service::MemberLogService::new(Default::default(), reqwest::Client::new()));
+        let bot = super::CryvieBot::with_services(h.repo.clone(), h.discord.clone(), h.audit.clone(), member_log, Some("111".into()));
+        let handler = super::Handler { bot: Arc::new(OnceLock::from(Arc::new(bot))) };
+        assert!(handler.bot().is_some());
+        assert!(handler.bot().unwrap().check_application().is_err());
+        assert!(handler.bot().is_none());
+        let matching = h.bot();
+        assert!(matching.check_application().is_ok());
     }
 }
 
