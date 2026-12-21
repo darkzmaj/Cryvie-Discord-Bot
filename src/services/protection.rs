@@ -24,7 +24,7 @@ pub const STAFF_PERMISSIONS: Permissions = Permissions::ADMINISTRATOR
 /// Security events posted to one server's own log channel per minute; the rest only reach the audit log.
 const GUILD_LOG_PER_MINUTE: usize = 20;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Timeout,
     Kick,
@@ -67,7 +67,7 @@ pub struct Shared {
     pub configs: ConfigCache,
     pub audit: Option<Arc<AuditLogService>>,
     /// (guild, user) pairs Cryvie itself just moderated, so the gateway echo is not logged twice.
-    own_actions: Mutex<TtlMap<(GuildId, UserId), ()>>,
+    own_actions: Mutex<TtlMap<(GuildId, UserId, Action), ()>>,
     guild_log_rate: Mutex<TtlMap<GuildId, VecDeque<(Instant, ())>>>,
 }
 
@@ -124,28 +124,29 @@ impl Shared {
         Ok(())
     }
 
-    pub fn mark_own(&self, guild_id: GuildId, user: UserId) {
-        self.own_actions.lock().unwrap_or_else(|p| p.into_inner()).touch((guild_id, user), Instant::now(), || ());
+    /// Keyed by action so Cryvie's own timeout never hides a staff ban or kick of the same member.
+    pub fn mark_own(&self, guild_id: GuildId, user: UserId, action: Action) {
+        self.own_actions.lock().unwrap_or_else(|p| p.into_inner()).touch((guild_id, user, action), Instant::now(), || ());
     }
 
-    pub fn is_own(&self, guild_id: GuildId, user: UserId) -> bool {
-        self.own_actions.lock().unwrap_or_else(|p| p.into_inner()).get(&(guild_id, user), Instant::now()).is_some()
+    pub fn is_own(&self, guild_id: GuildId, user: UserId, action: Action) -> bool {
+        self.own_actions.lock().unwrap_or_else(|p| p.into_inner()).get(&(guild_id, user, action), Instant::now()).is_some()
     }
 
-    fn unmark_own(&self, guild_id: GuildId, user: UserId) {
-        self.own_actions.lock().unwrap_or_else(|p| p.into_inner()).remove(&(guild_id, user));
+    fn unmark_own(&self, guild_id: GuildId, user: UserId, action: Action) {
+        self.own_actions.lock().unwrap_or_else(|p| p.into_inner()).remove(&(guild_id, user, action));
     }
 
     /// Times a member out; returns when it ends.
     pub async fn timeout(&self, guild_id: GuildId, user: UserId, roles: &[RoleId], minutes: i64, reason: &str) -> Result<Timestamp, String> {
         self.can_moderate(guild_id, user, roles, Action::Timeout)?;
         let until = Timestamp::from_unix_timestamp(chrono::Utc::now().timestamp() + minutes.clamp(1, 40_320) * 60).map_err(|e| e.to_string())?;
-        self.mark_own(guild_id, user);
+        self.mark_own(guild_id, user, Action::Timeout);
         let builder = EditMember::new().disable_communication_until_datetime(until).audit_log_reason(reason);
         match guild_id.edit_member(&self.discord.http, user, builder).await {
             Ok(_) => Ok(until),
             Err(error) => {
-                self.unmark_own(guild_id, user);
+                self.unmark_own(guild_id, user, Action::Timeout);
                 log_discord_error("member.timeout", &error.into(), crate::ctx! {"guildId" => guild_id.to_string(), "userId" => user.to_string()});
                 Err("Discord rejected the timeout".into())
             }
@@ -155,13 +156,14 @@ impl Shared {
     /// Kicks or bans (removing a day of messages) a member.
     pub async fn remove(&self, guild_id: GuildId, user: UserId, roles: &[RoleId], action: Action, reason: &str) -> Result<(), String> {
         self.can_moderate(guild_id, user, roles, action)?;
-        self.mark_own(guild_id, user);
+        let action = if action == Action::Ban { Action::Ban } else { Action::Kick };
+        self.mark_own(guild_id, user, action);
         let result = match action {
             Action::Ban => guild_id.ban_with_reason(&self.discord.http, user, 1, reason).await,
             _ => guild_id.kick_with_reason(&self.discord.http, user, reason).await,
         };
         result.map_err(|error| {
-            self.unmark_own(guild_id, user);
+            self.unmark_own(guild_id, user, action);
             log_discord_error("member.remove", &error.into(), crate::ctx! {"guildId" => guild_id.to_string(), "userId" => user.to_string()});
             "Discord rejected the removal".to_string()
         })

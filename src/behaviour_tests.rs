@@ -435,6 +435,17 @@ async fn cryvies_own_timeouts_are_not_logged_twice() {
 }
 
 #[tokio::test]
+async fn a_staff_ban_right_after_cryvies_timeout_is_still_logged() {
+    let (h, bot) = setup().await;
+    set(&h, &bot, "warn_limit", 1);
+    say(&h, &bot, MEMBER, "fuck").await;
+    let user: User = serde_json::from_value(user_json(MEMBER)).unwrap();
+    h.on("GET", "/guilds/1/audit-logs", 200, audit_entries(22, MEMBER, STAFF, "raiding", false));
+    bot.mod_events.on_ban_add(GuildId::new(G), &user).await;
+    assert_eq!(titles(&h.audits().await), ["Message Removed", "Automatic Timeout Applied", "Member Banned"]);
+}
+
+#[tokio::test]
 async fn unrelated_member_updates_are_ignored() {
     let (h, bot) = setup().await;
     bot.mod_events.on_member_update(None, &member_update(MEMBER, Some("2099-01-01T00:00:00.000Z"))).await;

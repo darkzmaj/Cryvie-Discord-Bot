@@ -2,7 +2,7 @@
 //! timeout removals, bans, unbans and kicks are logged with the responsible staff member and reason
 //! from the Discord audit log, and the member is told by DM. Cryvie's own actions are logged where
 //! they happen and skipped here.
-use super::protection::{event, subject, Shared};
+use super::protection::{event, subject, Action, Shared};
 use crate::discord::DANGER;
 use serde_json::json;
 use serenity::all::{
@@ -67,7 +67,7 @@ impl ModEvents {
         let old_until = old.and_then(|m| m.communication_disabled_until).map(|t| t.unix_timestamp());
         let new_until = update.communication_disabled_until.map(|t| t.unix_timestamp()).filter(|t| *t > now);
         if let Some(until) = new_until {
-            if old_until == Some(until) || self.s.is_own(g, user.id) {
+            if old_until == Some(until) || self.s.is_own(g, user.id, Action::Timeout) {
                 return;
             }
             let info = self.audit_entry(g, MemberAction::Update, user.id, true).await;
@@ -103,7 +103,7 @@ impl ModEvents {
     }
 
     pub async fn on_ban_add(&self, guild_id: GuildId, user: &User) {
-        if self.s.is_own(guild_id, user.id) {
+        if self.s.is_own(guild_id, user.id, Action::Ban) {
             return;
         }
         let info = self.audit_entry(guild_id, MemberAction::BanAdd, user.id, false).await;
@@ -127,7 +127,7 @@ impl ModEvents {
 
     /// A leave is only a kick when the audit log says so.
     pub async fn on_member_remove(&self, guild_id: GuildId, user: &User) {
-        if self.s.is_own(guild_id, user.id) {
+        if self.s.is_own(guild_id, user.id, Action::Kick) {
             return;
         }
         let Some(info) = self.audit_entry(guild_id, MemberAction::Kick, user.id, false).await else { return };
